@@ -2,6 +2,7 @@ var express = require('express');
 var store = require('../lib/store');
 var inventory = require('../lib/inventory');
 var pricing = require('../lib/pricing');
+var tax = require('../lib/tax');
 var coupons = require('../lib/coupons');
 var orders = require('../lib/orders');
 var ledger = require('../lib/ledger');
@@ -45,12 +46,13 @@ router.post('/orders', function (req, res) {
       return res.status(400).json({ error: 'Quantity must be a positive whole number for product ' + p.id });
     }
 
-    // Note: hsn is stored on line items; tax slab is resolved via lib/tax.js
+    // Retain the sale-time rate so a later slab change cannot alter a reprint.
     items.push({
       id: p.id,
       sku: p.sku,
       name: p.name,
       hsn: p.hsn,
+      gstRate: tax.getRateForItem(p),
       price: p.price,
       qty: q
     });

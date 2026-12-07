@@ -41,6 +41,7 @@ router.post('/pricing/preview', function (req, res) {
         id: p.id,
         name: p.name,
         hsn: p.hsn,
+        gstRate: p.gstRate,
         price: p.price,
         qty: qty
       });
