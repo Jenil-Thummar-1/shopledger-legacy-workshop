@@ -4,6 +4,7 @@ var store = require('../lib/store');
 var reports = require('../lib/reports');
 var pricing = require('../lib/pricing');
 var coupons = require('../lib/coupons');
+var inventory = require('../lib/inventory');
 
 var router = express.Router();
 
@@ -29,20 +30,19 @@ router.post('/pricing/preview', function (req, res) {
   var resolved = [];
 
   for (var i = 0; i < rawItems.length; i++) {
-    var p = null;
-    for (var j = 0; j < db.products.length; j++) {
-      if (db.products[j].id == rawItems[i].id) {
-        p = db.products[j];
-        break;
-      }
+    var item = rawItems[i];
+    var qty = inventory.parseQuantity(item.qty);
+    if (qty === null) {
+      return res.status(400).json({ error: 'Quantity must be a positive whole number for product ' + item.id });
     }
-    if (p && rawItems[i].qty > 0) {
+    var p = inventory.find(db.products, item.id);
+    if (p) {
       resolved.push({
         id: p.id,
         name: p.name,
         hsn: p.hsn,
         price: p.price,
-        qty: Number(rawItems[i].qty)
+        qty: qty
       });
     }
   }

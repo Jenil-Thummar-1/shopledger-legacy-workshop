@@ -1,5 +1,6 @@
 var allProducts = [];
 var cartQuantities = {}; // productId -> qty
+var cartPreviewVersion = 0;
 var activeCategory = 'all';
 var customersList = [];
 
@@ -161,6 +162,7 @@ function getSelectedCartItems() {
 }
 
 function updateCartPreview() {
+  var version = ++cartPreviewVersion;
   var items = getSelectedCartItems();
   var countEl = document.getElementById('cart-count');
   var listEl = document.getElementById('cart-items-list');
@@ -180,6 +182,7 @@ function updateCartPreview() {
     document.getElementById('preview-discount').textContent = '-₹0.00';
     document.getElementById('preview-tax').textContent = '₹0.00';
     document.getElementById('preview-total').textContent = '₹0.00';
+    feedbackEl.className = 'field-hint';
     feedbackEl.textContent = '';
     return;
   }
@@ -196,7 +199,15 @@ function updateCartPreview() {
   listEl.innerHTML = miniHtml;
 
   post('/api/pricing/preview', { items: items, coupon: couponCode }, function (status, res) {
-    if (!res || !res.totals) return;
+    if (version !== cartPreviewVersion) return;
+    if (status !== 200 || !res || !res.totals) {
+      ['preview-subtotal', 'preview-discount', 'preview-tax', 'preview-total'].forEach(function (id) {
+        document.getElementById(id).textContent = '—';
+      });
+      feedbackEl.className = 'field-hint err';
+      feedbackEl.textContent = (res && res.error) || 'Unable to calculate the current bill.';
+      return;
+    }
     var t = res.totals;
     document.getElementById('preview-subtotal').textContent = fmtMoney(t.subtotal);
     document.getElementById('preview-discount').textContent = '-' + fmtMoney(t.discount);
@@ -212,6 +223,7 @@ function updateCartPreview() {
         feedbackEl.textContent = res.couponStatus.error;
       }
     } else {
+      feedbackEl.className = 'field-hint';
       feedbackEl.textContent = '';
     }
   });
