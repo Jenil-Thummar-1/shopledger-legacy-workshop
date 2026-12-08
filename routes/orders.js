@@ -53,6 +53,7 @@ router.post('/orders', function (req, res) {
       name: p.name,
       hsn: p.hsn,
       gstRate: tax.getRateForItem(p),
+      gstRateUnit: 'fraction',
       price: p.price,
       qty: q
     });
@@ -73,6 +74,7 @@ router.post('/orders', function (req, res) {
   }
 
   var totals = pricing.computeTotals(items, rawCoupon);
+  if (totals.total === null) return res.status(400).json({ error: 'Order amounts cannot be represented in whole paise' });
   var paymentMode = (body.paymentMode || 'cash').toLowerCase();
   var customerName = (body.customer || '').trim() || 'Walk-in';
   var customerId = body.customerId ? Number(body.customerId) : null;

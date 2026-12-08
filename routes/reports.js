@@ -52,6 +52,7 @@ router.post('/pricing/preview', function (req, res) {
   var code = coupons.normalizeCode(body.coupon);
   var couponStatus = coupons.validate(code, sub);
   var totals = pricing.computeTotals(resolved, couponStatus.valid ? code : '');
+  if (totals.total === null) return res.status(400).json({ error: 'Order amounts cannot be represented in whole paise' });
 
   res.json({
     totals: totals,
