@@ -2,6 +2,7 @@ var express = require('express');
 var store = require('../lib/store');
 var inventory = require('../lib/inventory');
 var pricing = require('../lib/pricing');
+var tax = require('../lib/tax');
 var coupons = require('../lib/coupons');
 var orders = require('../lib/orders');
 var ledger = require('../lib/ledger');
@@ -40,15 +41,19 @@ router.post('/orders', function (req, res) {
     if (!p) {
       return res.status(400).json({ error: 'Unknown product ID ' + body.items[i].id });
     }
-    var q = parseInt(body.items[i].qty, 10);
-    if (!q || q < 1) q = 1;
+    var q = inventory.parseQuantity(body.items[i].qty);
+    if (q === null) {
+      return res.status(400).json({ error: 'Quantity must be a positive whole number for product ' + p.id });
+    }
 
-    // Note: hsn is stored on line items; tax slab is resolved via lib/tax.js
+    // Retain the sale-time rate so a later slab change cannot alter a reprint.
     items.push({
       id: p.id,
       sku: p.sku,
       name: p.name,
       hsn: p.hsn,
+      gstRate: tax.getRateForItem(p),
+      gstRateUnit: 'fraction',
       price: p.price,
       qty: q
     });
@@ -69,6 +74,7 @@ router.post('/orders', function (req, res) {
   }
 
   var totals = pricing.computeTotals(items, rawCoupon);
+  if (totals.total === null) return res.status(400).json({ error: 'Order amounts cannot be represented in whole paise' });
   var paymentMode = (body.paymentMode || 'cash').toLowerCase();
   var customerName = (body.customer || '').trim() || 'Walk-in';
   var customerId = body.customerId ? Number(body.customerId) : null;

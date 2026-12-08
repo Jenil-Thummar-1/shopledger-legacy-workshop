@@ -1,5 +1,6 @@
 var allProducts = [];
 var cartQuantities = {}; // productId -> qty
+var cartPreviewVersion = 0;
 var activeCategory = 'all';
 var customersList = [];
 
@@ -63,11 +64,12 @@ function loadDashboardSummary() {
     var alertText = document.getElementById('recon-alert-text');
     var badgeAudit = document.getElementById('badge-audit');
 
-    if (s.reconciliationMismatchCount > 0) {
+    var reviewCount = s.reconciliationMismatchCount + s.reconciliationUnverifiedCount;
+    if (reviewCount > 0) {
       alertBtn.className = 'alert-chip';
-      alertText.textContent = s.reconciliationMismatchCount + ' Invoice GST Mismatches (Δ ' + fmtMoney(s.reconciliationTotalDelta) + ')';
+      alertText.textContent = s.reconciliationMismatchCount + ' mismatched · ' + s.reconciliationUnverifiedCount + ' unverified';
       badgeAudit.className = 'tab-badge warn';
-      badgeAudit.textContent = s.reconciliationMismatchCount;
+      badgeAudit.textContent = reviewCount;
     } else {
       alertBtn.className = 'alert-chip ok';
       alertText.textContent = 'Invoices & Ledger Balanced';
@@ -161,6 +163,7 @@ function getSelectedCartItems() {
 }
 
 function updateCartPreview() {
+  var version = ++cartPreviewVersion;
   var items = getSelectedCartItems();
   var countEl = document.getElementById('cart-count');
   var listEl = document.getElementById('cart-items-list');
@@ -180,6 +183,7 @@ function updateCartPreview() {
     document.getElementById('preview-discount').textContent = '-₹0.00';
     document.getElementById('preview-tax').textContent = '₹0.00';
     document.getElementById('preview-total').textContent = '₹0.00';
+    feedbackEl.className = 'field-hint';
     feedbackEl.textContent = '';
     return;
   }
@@ -196,7 +200,15 @@ function updateCartPreview() {
   listEl.innerHTML = miniHtml;
 
   post('/api/pricing/preview', { items: items, coupon: couponCode }, function (status, res) {
-    if (!res || !res.totals) return;
+    if (version !== cartPreviewVersion) return;
+    if (status !== 200 || !res || !res.totals) {
+      ['preview-subtotal', 'preview-discount', 'preview-tax', 'preview-total'].forEach(function (id) {
+        document.getElementById(id).textContent = '—';
+      });
+      feedbackEl.className = 'field-hint err';
+      feedbackEl.textContent = (res && res.error) || 'Unable to calculate the current bill.';
+      return;
+    }
     var t = res.totals;
     document.getElementById('preview-subtotal').textContent = fmtMoney(t.subtotal);
     document.getElementById('preview-discount').textContent = '-' + fmtMoney(t.discount);
@@ -212,6 +224,7 @@ function updateCartPreview() {
         feedbackEl.textContent = res.couponStatus.error;
       }
     } else {
+      feedbackEl.className = 'field-hint';
       feedbackEl.textContent = '';
     }
   });
@@ -384,13 +397,18 @@ function renderInventoryAuditTable() {
   document.querySelector('#inventory-audit-table tbody').innerHTML = html;
 }
 
+function auditMoney(value, prefix) {
+  return Number.isFinite(value) ? (prefix || '') + fmtMoney(value) : '—';
+}
+
 function loadGstReconciliation() {
   get('/api/reports/gst-reconciliation', function (data) {
     if (!data || !data.rows) return;
     var pill = document.getElementById('recon-summary-pill');
-    if (data.mismatchCount > 0) {
+    if (data.mismatchCount || data.unverifiedCount) {
       pill.className = 'status-pill cancelled';
-      pill.textContent = data.mismatchCount + ' of ' + data.totalChecked + ' Orders Mismatched (Δ ' + fmtMoney(data.totalDelta) + ')';
+      pill.textContent = data.mismatchCount + ' mismatched · ' + data.unverifiedCount + ' unverified of ' + data.totalChecked +
+        ' (Δ ' + fmtMoney(data.totalDelta) + ')';
     } else {
       pill.className = 'status-pill completed';
       pill.textContent = 'All ' + data.totalChecked + ' Active Invoices Balanced';
@@ -399,25 +417,25 @@ function loadGstReconciliation() {
     var html = '';
     for (var i = 0; i < data.rows.length; i++) {
       var r = data.rows[i];
-      var badge = r.matched
+      var badge = r.status === 'matched'
         ? '<span class="status-pill completed">Matched</span>'
-        : '<span class="status-pill cancelled">Mismatch</span>';
+        : '<span class="status-pill cancelled">' + (r.status === 'unverified' ? 'Unverified' : 'Mismatch') + '</span>';
 
-      var deltaStr = (r.delta > 0 ? '+' : '') + fmtMoney(r.delta);
-      var deltaStyle = r.matched ? 'color:#15803d' : 'color:#b91c1c;font-weight:700';
+      var deltaStr = auditMoney(r.delta, r.delta > 0 ? '+' : '');
+      var deltaStyle = r.status === 'matched' ? 'color:#15803d' : 'color:#b91c1c;font-weight:700';
 
       html += '<tr>' +
         '<td><a class="btn-link" href="/orders/' + r.orderId + '/invoice" target="_blank">#' + r.orderId + ' &nearr;</a></td>' +
         '<td>' + r.date + '</td>' +
         '<td>' + r.customer + '</td>' +
         '<td>' + (r.coupon ? '<span class="gst-badge">' + r.coupon + '</span>' : '-') + '</td>' +
-        '<td class="r">' + fmtMoney(r.ledgerSubtotal) + '</td>' +
-        '<td class="r">-' + fmtMoney(r.ledgerDiscount) + '</td>' +
-        '<td class="r">' + fmtMoney(r.ledgerTax) + '</td>' +
-        '<td class="r"><strong>' + fmtMoney(r.ledgerTotal) + '</strong></td>' +
-        '<td class="r">-' + fmtMoney(r.invoiceDiscount) + '</td>' +
-        '<td class="r">' + fmtMoney(r.invoiceTax) + '</td>' +
-        '<td class="r"><strong>' + fmtMoney(r.invoiceTotal) + '</strong></td>' +
+        '<td class="r">' + auditMoney(r.ledgerSubtotal) + '</td>' +
+        '<td class="r">' + auditMoney(r.ledgerDiscount, '-') + '</td>' +
+        '<td class="r">' + auditMoney(r.ledgerTax) + '</td>' +
+        '<td class="r"><strong>' + auditMoney(r.ledgerTotal) + '</strong></td>' +
+        '<td class="r">' + auditMoney(r.invoiceDiscount, '-') + '</td>' +
+        '<td class="r">' + auditMoney(r.invoiceTax) + '</td>' +
+        '<td class="r"><strong>' + auditMoney(r.invoiceTotal) + '</strong></td>' +
         '<td class="r" style="' + deltaStyle + '">' + deltaStr + '</td>' +
         '<td>' + badge + '</td>' +
         '</tr>';
